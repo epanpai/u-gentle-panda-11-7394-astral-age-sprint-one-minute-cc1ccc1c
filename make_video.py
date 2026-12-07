@@ -180,6 +180,55 @@ def assemble(segs, audio_path, out_path, tmpdir):
     print(f"video: {out_path} ({total_seconds():.1f}s)")
 
 
+def verify_output(out_path):
+    """Self-check the finished video against the bounty caps.
+
+    Verifies duration (30-90 s), vertical 1080x1920, H.264 video plus an
+    audio track, and the 100 MiB size cap, and prints a short summary.
+    Raises SystemExit with a clear message if anything is off, so a bad
+    render is never mistaken for a finished entry.
+    """
+    import json
+
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_entries",
+            "stream=codec_type,codec_name,width,height",
+            "-show_entries", "format=duration,size",
+            "-of", "json", out_path,
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    info = json.loads(probe.stdout)
+    streams = {s["codec_type"]: s for s in info["streams"]}
+    video = streams.get("video", {})
+    audio = streams.get("audio", {})
+    duration = float(info["format"]["duration"])
+    size = int(info["format"]["size"])
+    problems = []
+    if not 30.0 <= duration <= 90.0:
+        problems.append(f"duration {duration:.1f}s outside 30-90 s")
+    if video.get("codec_name") != "h264":
+        problems.append(f"video codec {video.get('codec_name')} is not h264")
+    if (video.get("width"), video.get("height")) != (WIDTH, HEIGHT):
+        problems.append(
+            f"size {video.get('width')}x{video.get('height')} is not "
+            f"{WIDTH}x{HEIGHT}"
+        )
+    if not audio:
+        problems.append("no audio track")
+    if size > 100 * 1024 * 1024:
+        problems.append(f"size {size} bytes over the 100 MiB cap")
+    print(
+        f"verify: {duration:.1f}s, {video.get('width')}x{video.get('height')}, "
+        f"{video.get('codec_name')}+{audio.get('codec_name')}, "
+        f"{size / 1_048_576:.1f} MiB"
+    )
+    if problems:
+        sys.exit("verify FAILED: " + "; ".join(problems))
+    print("verify: OK")
+
+
 def main():
     for name in SCENES:
         p = os.path.join(SCENES_DIR, name)
@@ -192,6 +241,7 @@ def main():
     synth_audio(audio_path)
     segs = build_segments(tmpdir)
     assemble(segs, audio_path, out_path, tmpdir)
+    verify_output(out_path)
     print("done:", out_path)
 
 
