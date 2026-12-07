@@ -3,3 +3,4 @@ kit.tar.gz
 quota.json
 .build-tmp/
 submit/
+__pycache__/
